@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/resizable";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 import ProjectHeader from "./project-header";
 import MessageContainer from "./message-container";
 import FragmentWeb from "./fragment-web";
@@ -47,6 +48,7 @@ const ProjectView = ({ projectId }) => {
   const [activeFragment, setActiveFragment] = useState(null);
   const [tabState, setTabState] = useState("preview");
   const [mobilePane, setMobilePane] = useState("chat");
+  const isMobile = useIsMobile();
   const { has } = useAuth();
   const hasProAccess = Boolean(has?.({ plan: "pro" }));
 
@@ -123,60 +125,63 @@ const ProjectView = ({ projectId }) => {
     </Tabs>
   );
 
-  return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
-      {/* Mobile switcher */}
-      <div className="flex items-center justify-between border-b border-border bg-background px-2 py-1.5 md:hidden">
-        <div className="inline-flex w-full rounded-lg border border-border bg-muted/60 p-0.5">
-          <button
-            type="button"
-            onClick={() => setMobilePane("chat")}
-            className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors",
-              mobilePane === "chat"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground"
-            )}
-          >
-            <MessageSquareIcon className="size-3.5" />
-            <span>Chat</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobilePane("workspace")}
-            className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors",
-              mobilePane === "workspace"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground"
-            )}
-          >
-            <EyeIcon className="size-3.5" />
-            <span>Preview & Code</span>
-          </button>
+  if (isMobile) {
+    return (
+      <div className="flex h-screen flex-col overflow-hidden bg-background">
+        <div className="flex items-center justify-between border-b border-border bg-background px-2 py-1.5">
+          <div className="inline-flex w-full rounded-lg border border-border bg-muted/60 p-0.5">
+            <button
+              type="button"
+              onClick={() => setMobilePane("chat")}
+              className={cn(
+                "flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors",
+                mobilePane === "chat"
+                  ? "bg-background text-foreground shadow-2xs"
+                  : "text-muted-foreground"
+              )}
+            >
+              <MessageSquareIcon className="size-3.5" />
+              <span>Chat</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("workspace")}
+              className={cn(
+                "flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors",
+                mobilePane === "workspace"
+                  ? "bg-background text-foreground shadow-2xs"
+                  : "text-muted-foreground"
+              )}
+            >
+              <EyeIcon className="size-3.5" />
+              <span>Preview & Code</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-1 flex-col min-h-0">
+          {mobilePane === "chat" ? (
+            <div className="flex flex-1 flex-col min-h-0">
+              <ProjectHeader projectId={projectId} />
+              <MessageContainer
+                projectId={projectId}
+                activeFragment={activeFragment}
+                setActiveFragment={handleSelectFragment}
+              />
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col min-h-0">
+              {renderWorkspacePane()}
+            </div>
+          )}
         </div>
       </div>
+    );
+  }
 
-      {/* Mobile layout */}
-      <div className="flex flex-1 flex-col min-h-0 md:hidden">
-        {mobilePane === "chat" ? (
-          <div className="flex flex-1 flex-col min-h-0">
-            <ProjectHeader projectId={projectId} />
-            <MessageContainer
-              projectId={projectId}
-              activeFragment={activeFragment}
-              setActiveFragment={handleSelectFragment}
-            />
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col min-h-0">
-            {renderWorkspacePane()}
-          </div>
-        )}
-      </div>
-
-      {/* Desktop split-pane layout */}
-      <div className="hidden flex-1 min-h-0 md:flex">
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      <div className="flex flex-1 min-h-0">
         <ResizablePanelGroup direction="horizontal" className="h-full w-full">
           <ResizablePanel
             defaultSize={36}

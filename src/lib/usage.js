@@ -1,34 +1,39 @@
-import { RateLimiterPrisma } from "rate-limiter-flexible";
 import { auth } from "@clerk/nextjs/server";
 import db from "./db";
+import {
+  DURATION,
+  FREE_POINTS,
+  GENERATION_COST,
+  PRO_POINTS,
+  UsageLimitError,
+  consumeUserCredits,
+  getUserUsageStatus,
+  refundUserCredits,
+} from "./usage-store";
 
-export const FREE_POINTS = 10;
-export const PRO_POINTS = 100;
-export const DURATION = 30 * 24 * 60 * 60; // 30 days in seconds
-export const GENERATION_COST = 1;
-
-export async function getUsageTracker(authContext) {
-  const { has } = authContext ?? (await auth());
-  const hasProAccess = Boolean(has?.({ plan: "pro" }));
-
-  return new RateLimiterPrisma({
-    storeClient: db,
-    tableName: "Usage",
-    points: hasProAccess ? PRO_POINTS : FREE_POINTS,
-    duration: DURATION,
-  });
-}
+export {
+  DURATION,
+  FREE_POINTS,
+  GENERATION_COST,
+  PRO_POINTS,
+  UsageLimitError,
+  consumeUserCredits,
+  getUserUsageStatus,
+  refundUserCredits,
+};
 
 export async function consumeCredits() {
   const authContext = await auth();
-  const { userId } = authContext;
+  const { userId, has } = authContext;
 
   if (!userId) {
     throw new Error("Unauthorized");
   }
 
-  const usageTracker = await getUsageTracker(authContext);
-  return usageTracker.consume(userId, GENERATION_COST);
+  const hasProAccess = Boolean(has?.({ plan: "pro" }));
+  const maxPoints = hasProAccess ? PRO_POINTS : FREE_POINTS;
+
+  return consumeUserCredits(db, userId, maxPoints, GENERATION_COST, DURATION);
 }
 
 export async function refundCredits() {
@@ -37,27 +42,29 @@ export async function refundCredits() {
     const { userId } = authContext;
     if (!userId) return null;
 
-    const usageTracker = await getUsageTracker(authContext);
-    return await usageTracker.reward(userId, GENERATION_COST);
+    return await refundUserCredits(db, userId, GENERATION_COST);
   } catch (error) {
-    console.warn("Unable to refund usage credit:", error instanceof Error ? error.message : String(error));
+    console.warn(
+      "Unable to refund usage credit:",
+      error instanceof Error ? error.message : String(error)
+    );
     return null;
   }
 }
 
 export async function getUsageStatus(authContext) {
   const resolvedAuth = authContext ?? (await auth());
-  const { userId } = resolvedAuth;
+  const { userId, has } = resolvedAuth;
 
   if (!userId) {
     throw new Error("Unauthorized");
   }
 
-  const usageTracker = await getUsageTracker(resolvedAuth);
+  const hasProAccess = Boolean(has?.({ plan: "pro" }));
+  const maxPoints = hasProAccess ? PRO_POINTS : FREE_POINTS;
 
   try {
-    const result = await usageTracker.get(userId);
-    return result || null;
+    return await getUserUsageStatus(db, userId, maxPoints, DURATION);
   } catch (error) {
     console.error("Error getting usage:", error);
     return null;

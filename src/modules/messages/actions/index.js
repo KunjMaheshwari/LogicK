@@ -5,8 +5,10 @@ import { MessageRole, MessageType } from "@prisma/client";
 import db from "@/lib/db";
 import { inngest } from "@/inngest/client";
 import { getCurrentUser } from "@/modules/auth/actions";
-import { consumeCredits, refundCredits } from "@/lib/usage";
+import { consumeCredits, refundCredits, UsageLimitError } from "@/lib/usage";
 import { MAX_PROMPT_LENGTH } from "@/lib/constants";
+
+const ACTIVE_GENERATION_LOCK_MS = 2 * 60 * 1000; // 2 minutes
 
 const messageContentSchema = z
   .string()
@@ -38,26 +40,38 @@ export const createMessages = async (value, projectId) => {
       id: cleanProjectId,
       userId: user.id,
     },
-    select: { id: true },
+    select: {
+      id: true,
+      messages: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { role: true, createdAt: true },
+      },
+    },
   });
 
   if (!project) throw new Error("Project not found");
 
+  const latestMessage = project.messages[0];
+  if (
+    latestMessage?.role === MessageRole.User &&
+    Date.now() - new Date(latestMessage.createdAt).getTime() < ACTIVE_GENERATION_LOCK_MS
+  ) {
+    throw new Error("A generation is already in progress for this project. Please wait for it to finish.");
+  }
+
   try {
     await consumeCredits();
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "remainingPoints" in error
-    ) {
+    if (error instanceof UsageLimitError || (typeof error === "object" && error !== null && "remainingPoints" in error)) {
       throw new Error("You have run out of credits. Upgrade your plan or wait for your monthly reset.");
     }
     throw new Error("Unable to verify usage credits right now.");
   }
 
+  let createdMessage = null;
   try {
-    const newMessage = await db.message.create({
+    createdMessage = await db.message.create({
       data: {
         projectId: cleanProjectId,
         content: cleanContent,
@@ -74,8 +88,12 @@ export const createMessages = async (value, projectId) => {
       },
     });
 
-    return newMessage;
+    return createdMessage;
   } catch (error) {
+    // Clean up orphaned message if event dispatch failed, and refund credit
+    if (createdMessage?.id) {
+      await db.message.delete({ where: { id: createdMessage.id } }).catch(() => {});
+    }
     await refundCredits();
     console.error("Failed to create message or trigger workflow:", error);
     throw new Error("Unable to process message right now. Please try again.");

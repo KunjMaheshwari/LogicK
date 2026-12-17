@@ -1,11 +1,19 @@
+import { useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 
-export const useCurrentTheme = () => {
-  const { theme, systemTheme } = useTheme();
+const emptySubscribe = () => () => {};
 
-  if (theme === "dark" || theme === "light") {
-    return theme;
+export const useCurrentTheme = () => {
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const { resolvedTheme } = useTheme();
+
+  if (!mounted) {
+    return "light";
   }
 
-  return systemTheme || "light";
+  return resolvedTheme === "dark" ? "dark" : "light";
 };

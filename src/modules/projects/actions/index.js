@@ -3,7 +3,7 @@
 import z from "zod";
 import { inngest } from "@/inngest/client";
 import db from "@/lib/db";
-import { consumeCredits, refundCredits } from "@/lib/usage";
+import { consumeCredits, refundCredits, UsageLimitError } from "@/lib/usage";
 import { MAX_PROJECT_NAME_LENGTH, MAX_PROMPT_LENGTH } from "@/lib/constants";
 import { getCurrentUser } from "@/modules/auth/actions";
 import { MessageRole, MessageType } from "@prisma/client";
@@ -36,18 +36,15 @@ export const createProject = async (value) => {
   try {
     await consumeCredits();
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "remainingPoints" in error
-    ) {
+    if (error instanceof UsageLimitError || (typeof error === "object" && error !== null && "remainingPoints" in error)) {
       throw new Error("You have run out of credits. Upgrade your plan or wait for your monthly reset.");
     }
     throw new Error("Unable to verify usage credits right now.");
   }
 
+  let createdProject = null;
   try {
-    const newProject = await db.project.create({
+    createdProject = await db.project.create({
       data: {
         name: generateSlug(2, { format: "kebab" }),
         userId: user.id,
@@ -65,12 +62,16 @@ export const createProject = async (value) => {
       name: "code-agent/run",
       data: {
         value: cleanPrompt,
-        projectId: newProject.id,
+        projectId: createdProject.id,
       },
     });
 
-    return newProject;
+    return createdProject;
   } catch (error) {
+    // Clean up orphaned project if event dispatch failed, and refund credit
+    if (createdProject?.id) {
+      await db.project.delete({ where: { id: createdProject.id } }).catch(() => {});
+    }
     await refundCredits();
     console.error("Failed to create project or trigger workflow:", error);
     throw new Error("Unable to create project right now. Please try again.");

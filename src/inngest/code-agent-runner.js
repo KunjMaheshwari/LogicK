@@ -36,7 +36,7 @@ export function cn(...inputs: ClassValue[]) {
 
 export const CODE_AGENT_STEP_IDS = {
   CREATE_SANDBOX: "create-sandbox",
-  LOAD_MESSAGES: "load-messages",
+  LOAD_CONTEXT: "load-context",
   CODE_AGENT: "code-agent",
   PREPARE_RUNTIME: "prepare-runtime",
   GENERATE_META: "generate-meta",
@@ -46,6 +46,20 @@ export const CODE_AGENT_STEP_IDS = {
 
 export const shellQuote = (value) =>
   `'${String(value).replace(/'/g, "'\\''")}'`;
+
+export const validateSandboxUrl = (url) => {
+  if (typeof url !== "string" || !url.trim()) return null;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    parsed.protocol = "https:";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+};
 
 export const toRelativeSandboxPath = (filePath) => {
   if (typeof filePath !== "string") {
@@ -80,7 +94,9 @@ export const toRelativeSandboxPath = (filePath) => {
     normalized.startsWith("/") ||
     segments.some((segment) => segment === "..")
   ) {
-    throw new Error(`Invalid file path "${filePath}". Path traversal is not allowed.`);
+    throw new Error(
+      `Invalid file path "${filePath}". Path traversal is not allowed.`
+    );
   }
 
   return normalized;
@@ -89,7 +105,7 @@ export const toRelativeSandboxPath = (filePath) => {
 export const isForbiddenTerminalCommand = (command) => {
   if (typeof command !== "string") return true;
   return (
-    /\b(npm\s+run\s+dev|next\s+dev|next\s+start|npm\s+run\s+start|next\s+build|npm\s+run\s+build|shutdown|reboot)\b/i.test(
+    /\b(npm\s+run\s+(dev|start|build)|yarn\s+(run\s+)?(dev|start|build)|pnpm\s+(run\s+)?(dev|start|build)|bun\s+(run\s+)?(dev|start|build)|next\s+(dev|start|build)|shutdown|reboot)\b/i.test(
       command
     ) || /\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+\/(?:\s|$)/i.test(command)
   );
@@ -162,11 +178,7 @@ const runSandboxCommandWithTimeout = async (
 
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
-      reject(
-        new Error(
-          `Command timed out after ${timeoutMs}ms: ${command}`
-        )
-      );
+      reject(new Error(`Command timed out after ${timeoutMs}ms: ${command}`));
     }, timeoutMs);
   });
 
@@ -200,7 +212,12 @@ const readPackageJson = async (sandbox) => {
   }
 };
 
-const safeWriteSandboxFile = async (sandbox, filePath, content, logger = console) => {
+const safeWriteSandboxFile = async (
+  sandbox,
+  filePath,
+  content,
+  logger = console
+) => {
   const safePath = toRelativeSandboxPath(filePath);
   try {
     await sandbox.files.write(safePath, content);
@@ -224,7 +241,9 @@ const safeWriteSandboxFile = async (sandbox, filePath, content, logger = console
           logger.warn("File write failed after creating parent directory", {
             path: safePath,
             error:
-              retryError instanceof Error ? retryError.message : String(retryError),
+              retryError instanceof Error
+                ? retryError.message
+                : String(retryError),
           });
           return false;
         }
@@ -239,7 +258,11 @@ const safeWriteSandboxFile = async (sandbox, filePath, content, logger = console
   }
 };
 
-const syncGeneratedFilesToSandbox = async (sandbox, files, logger = console) => {
+const syncGeneratedFilesToSandbox = async (
+  sandbox,
+  files,
+  logger = console
+) => {
   const entries = Object.entries(files || {});
   for (const [filePath, content] of entries) {
     if (typeof content !== "string") continue;
@@ -260,7 +283,10 @@ const safeReadSandboxFile = async (sandbox, filePath, logger = console) => {
   }
 };
 
-const waitForPreviewHttpReady = async (url, timeoutMs = PREVIEW_READY_TIMEOUT_MS) => {
+const waitForPreviewHttpReady = async (
+  url,
+  timeoutMs = PREVIEW_READY_TIMEOUT_MS
+) => {
   const started = Date.now();
   let lastStatus = "unknown";
 
@@ -299,23 +325,69 @@ export async function connectSandbox(sandboxId) {
   return Sandbox.connect(sandboxId);
 }
 
+export async function killSandboxSafely(sandboxId, logger = console) {
+  if (!sandboxId) return;
+  try {
+    const sandbox = await Sandbox.connect(sandboxId);
+    if (typeof sandbox.kill === "function") {
+      await sandbox.kill();
+    }
+  } catch (error) {
+    logger.warn("Sandbox cleanup skipped:", {
+      sandboxId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 export async function loadMessagesPhase(projectId) {
+  const { previousMessages } = await loadProjectContextPhase(projectId);
+  return previousMessages;
+}
+
+/**
+ * Loads recent conversation history and the latest generated Fragment files
+ * so multi-turn follow-up prompts preserve all earlier project files.
+ */
+export async function loadProjectContextPhase(projectId) {
   const messages = await db.message.findMany({
     where: { projectId },
     orderBy: { createdAt: "asc" },
     take: 30,
+    include: {
+      fragments: {
+        select: { files: true },
+      },
+    },
   });
 
-  return messages.map((message) => ({
+  let previousFiles = {};
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const candidateFiles = messages[i]?.fragments?.files;
+    if (
+      candidateFiles &&
+      typeof candidateFiles === "object" &&
+      !Array.isArray(candidateFiles) &&
+      Object.keys(candidateFiles).length > 0
+    ) {
+      previousFiles = candidateFiles;
+      break;
+    }
+  }
+
+  const previousMessages = messages.map((message) => ({
     type: "text",
     role: message.role === MessageRole.ASSISTANT ? "assistant" : "user",
     content: message.content,
   }));
+
+  return { previousMessages, previousFiles };
 }
 
 export async function createAgentRunContext({
   sandbox,
   previousMessages,
+  previousFiles = {},
   logger = console,
 }) {
   const fileReadCache = new Map();
@@ -323,20 +395,54 @@ export async function createAgentRunContext({
   const usesSrcDir = await detectSrcDirLayout(sandbox);
   const shadcnUtilsPath = usesSrcDir ? "src/lib/utils.ts" : "lib/utils.ts";
 
+  // Hydrate previous turn's files into the fresh sandbox so iterative edits preserve prior work
+  const hydratedFiles = {};
+  if (previousFiles && typeof previousFiles === "object") {
+    for (const [rawPath, content] of Object.entries(previousFiles)) {
+      if (typeof content !== "string") continue;
+      try {
+        const safePath = toRuntimeProjectPath(
+          toRelativeSandboxPath(rawPath),
+          usesSrcDir
+        );
+        const wrote = await safeWriteSandboxFile(
+          sandbox,
+          safePath,
+          content,
+          logger
+        );
+        if (wrote) {
+          hydratedFiles[safePath] = content;
+          fileReadCache.set(safePath, content);
+        }
+      } catch (error) {
+        logger.warn("Skipping invalid previous file during hydration", {
+          rawPath,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
   const state = createState(
     {
       summary: "",
-      files: {},
+      files: { ...hydratedFiles },
     },
     {
       messages: previousMessages,
     }
   );
 
+  const existingFilesList = Object.keys(hydratedFiles);
+  const existingFilesNote = existingFilesList.length
+    ? `\nExisting Project Files (already restored in the sandbox — inspect with readFiles before modifying):\n${existingFilesList.map((f) => `- ${f}`).join("\n")}\n`
+    : "";
+
   const systemPrompt = `${PROMPT}
 
 Project Layout Note:
-- This sandbox ${usesSrcDir ? "uses a `src/` directory (write pages to `src/app/page.tsx` and utilities to `src/lib/utils.ts`)" : "uses root `app/` (write pages to `app/page.tsx` and utilities to `lib/utils.ts`)"}.
+- This sandbox ${usesSrcDir ? "uses a `src/` directory (write pages to `src/app/page.tsx` and utilities to `src/lib/utils.ts`)" : "uses root `app/` (write pages to `app/page.tsx` and utilities to `lib/utils.ts`)"}.${existingFilesNote}
 `;
 
   const codeAgent = createAgent({
@@ -514,7 +620,11 @@ Project Layout Note:
               let content = fileReadCache.get(relativePath);
 
               if (typeof content !== "string") {
-                content = await safeReadSandboxFile(sandbox, relativePath, logger);
+                content = await safeReadSandboxFile(
+                  sandbox,
+                  relativePath,
+                  logger
+                );
                 if (typeof content !== "string") {
                   continue;
                 }
@@ -609,6 +719,7 @@ export async function runAgentPhase({
   sandbox,
   prompt,
   previousMessages,
+  previousFiles = {},
   logger = console,
 }) {
   if (!process.env.GEMINI_API_KEY) {
@@ -618,6 +729,7 @@ export async function runAgentPhase({
   const context = await createAgentRunContext({
     sandbox,
     previousMessages,
+    previousFiles,
     logger,
   });
 
@@ -693,9 +805,11 @@ export async function prepareRuntimePhase({
   await syncGeneratedFilesToSandbox(sandbox, files, logger);
 
   const host = sandbox.getHost(PREVIEW_PORT);
-  const sandboxUrl = `https://${host}`;
+  const sandboxUrl = validateSandboxUrl(`https://${host}`);
+  if (!sandboxUrl) {
+    throw new Error(`Invalid sandbox host URL generated: ${host}`);
+  }
 
-  // Wait for the pre-running Next.js dev server inside the E2B template to hot-reload and serve HTTP 200
   await waitForPreviewHttpReady(sandboxUrl, PREVIEW_READY_TIMEOUT_MS);
 
   return {
@@ -709,7 +823,8 @@ export async function generateMetaPhase(summaryText, isError, logger = console) 
   if (isError) {
     return {
       fragmentTitle: "Untitled",
-      responseText: "Something went wrong while generating your application. Please try again.",
+      responseText:
+        "Something went wrong while generating your application. Please try again.",
     };
   }
 
@@ -756,7 +871,9 @@ export async function saveResultPhase({
   sandboxUrl,
   files,
 }) {
-  if (isError) {
+  const safeUrl = isError ? null : validateSandboxUrl(sandboxUrl);
+
+  if (isError || !safeUrl) {
     return db.message.create({
       data: {
         projectId,
@@ -777,7 +894,7 @@ export async function saveResultPhase({
       type: MessageType.RESULT,
       fragments: {
         create: {
-          sandboxUrl,
+          sandboxUrl: safeUrl,
           title: fragmentTitle,
           files,
         },
@@ -789,37 +906,64 @@ export async function saveResultPhase({
 export async function executeCodeAgentRun({
   projectId,
   prompt,
+  runStage,
   logger = console,
 }) {
+  const execStage = async (id, handler) =>
+    typeof runStage === "function" ? runStage(id, handler) : handler();
+
+  let createdSandboxId = null;
+
   try {
-    const sandbox = await createSandboxPhase();
-    const previousMessages = await loadMessagesPhase(projectId);
-    const runResult = await runAgentPhase({
-      sandbox,
-      prompt,
-      previousMessages,
-      logger,
-    });
-    const runtimeResult = await prepareRuntimePhase({
-      sandbox,
-      files: runResult.files,
-      shadcnUtilsPath: runResult.shadcnUtilsPath,
-      logger,
-    });
-    const metaResult = await generateMetaPhase(
-      runResult.summary,
-      runtimeResult.isError,
-      logger
+    const sandbox = await execStage(CODE_AGENT_STEP_IDS.CREATE_SANDBOX, () =>
+      createSandboxPhase()
+    );
+    createdSandboxId = sandbox?.sandboxId ?? null;
+
+    const { previousMessages, previousFiles } = await execStage(
+      CODE_AGENT_STEP_IDS.LOAD_CONTEXT,
+      () => loadProjectContextPhase(projectId)
     );
 
-    await saveResultPhase({
-      projectId,
-      isError: runtimeResult.isError,
-      responseText: metaResult.responseText,
-      fragmentTitle: metaResult.fragmentTitle,
-      sandboxUrl: runtimeResult.sandboxUrl,
-      files: runtimeResult.files,
-    });
+    const runResult = await execStage(CODE_AGENT_STEP_IDS.CODE_AGENT, () =>
+      runAgentPhase({
+        sandbox,
+        prompt,
+        previousMessages,
+        previousFiles,
+        logger,
+      })
+    );
+
+    const runtimeResult = await execStage(
+      CODE_AGENT_STEP_IDS.PREPARE_RUNTIME,
+      () =>
+        prepareRuntimePhase({
+          sandbox,
+          files: runResult.files,
+          shadcnUtilsPath: runResult.shadcnUtilsPath,
+          logger,
+        })
+    );
+
+    if (runtimeResult.isError && createdSandboxId) {
+      await killSandboxSafely(createdSandboxId, logger);
+    }
+
+    const metaResult = await execStage(CODE_AGENT_STEP_IDS.GENERATE_META, () =>
+      generateMetaPhase(runResult.summary, runtimeResult.isError, logger)
+    );
+
+    await execStage(CODE_AGENT_STEP_IDS.SAVE_RESULT, () =>
+      saveResultPhase({
+        projectId,
+        isError: runtimeResult.isError,
+        responseText: metaResult.responseText,
+        fragmentTitle: metaResult.fragmentTitle,
+        sandboxUrl: runtimeResult.sandboxUrl,
+        files: runtimeResult.files,
+      })
+    );
 
     return {
       ok: !runtimeResult.isError,
@@ -830,6 +974,9 @@ export async function executeCodeAgentRun({
     };
   } catch (error) {
     logger.error("code-agent failure", error);
+    if (createdSandboxId) {
+      await killSandboxSafely(createdSandboxId, logger);
+    }
 
     if (projectId) {
       await saveResultPhase({

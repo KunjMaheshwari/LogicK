@@ -8,6 +8,7 @@ import {
   shellQuote,
   toRelativeSandboxPath,
   toRuntimeProjectPath,
+  validateSandboxUrl,
 } from "../src/inngest/code-agent-runner.js";
 
 test("toRelativeSandboxPath normalizes valid relative paths", () => {
@@ -51,10 +52,29 @@ test("isForbiddenTerminalCommand blocks dev/build servers and destructive comman
   assert.equal(isForbiddenTerminalCommand("npx next dev -p 3000"), true);
   assert.equal(isForbiddenTerminalCommand("next start"), true);
   assert.equal(isForbiddenTerminalCommand("npm run build"), true);
+  assert.equal(isForbiddenTerminalCommand("yarn dev"), true);
+  assert.equal(isForbiddenTerminalCommand("pnpm run build"), true);
+  assert.equal(isForbiddenTerminalCommand("bun dev"), true);
   assert.equal(isForbiddenTerminalCommand("rm -rf /"), true);
 
   assert.equal(isForbiddenTerminalCommand("npm install lucide-react --yes"), false);
   assert.equal(isForbiddenTerminalCommand("ls -la src/app"), false);
+});
+
+test("validateSandboxUrl enforces safe https URLs and rejects dangerous schemes", () => {
+  assert.equal(
+    validateSandboxUrl("https://3000-abc.e2b.app/"),
+    "https://3000-abc.e2b.app/"
+  );
+  assert.equal(
+    validateSandboxUrl("http://3000-abc.e2b.app"),
+    "https://3000-abc.e2b.app/"
+  );
+  assert.equal(validateSandboxUrl("javascript:alert(1)"), null);
+  assert.equal(validateSandboxUrl("data:text/html,<h1>x</h1>"), null);
+  assert.equal(validateSandboxUrl("file:///etc/passwd"), null);
+  assert.equal(validateSandboxUrl("not a url"), null);
+  assert.equal(validateSandboxUrl(""), null);
 });
 
 test("toRuntimeProjectPath adapts paths to src-dir layout", () => {

@@ -5,10 +5,24 @@ import { CheckIcon, CopyIcon, ExternalLinkIcon, RefreshCcwIcon } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 
+const getSafePreviewUrl = (rawUrl) => {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    parsed.protocol = "https:";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+};
+
 const FragmentWeb = ({ data }) => {
   const [fragmentKey, setFragmentKey] = useState(0);
   const [copied, setCopied] = useState(false);
-  const previewUrl = data?.sandboxUrl?.replace(/^http:\/\//, "https://");
+  const previewUrl = getSafePreviewUrl(data?.sandboxUrl);
 
   const onRefresh = () => {
     setFragmentKey((prev) => prev + 1);
