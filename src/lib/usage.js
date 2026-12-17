@@ -1,59 +1,64 @@
 import { RateLimiterPrisma } from "rate-limiter-flexible";
-import db from "./db";
 import { auth } from "@clerk/nextjs/server";
+import db from "./db";
 
-export const FREE_POINTS = 5000;
+export const FREE_POINTS = 10;
 export const PRO_POINTS = 100;
-export const DURATION = 30 * 24 * 60 * 60; // 30 days
+export const DURATION = 30 * 24 * 60 * 60; // 30 days in seconds
 export const GENERATION_COST = 1;
 
-export async function getUsageTracker() {
-  const { has } = await auth();
+export async function getUsageTracker(authContext) {
+  const { has } = authContext ?? (await auth());
+  const hasProAccess = Boolean(has?.({ plan: "pro" }));
 
-  const hasProAccess = has({ plan: "pro" });
-
-  const usageTracker = new RateLimiterPrisma({
+  return new RateLimiterPrisma({
     storeClient: db,
     tableName: "Usage",
     points: hasProAccess ? PRO_POINTS : FREE_POINTS,
     duration: DURATION,
   });
-
-  return usageTracker;
 }
 
 export async function consumeCredits() {
-  const { userId } = await auth();
+  const authContext = await auth();
+  const { userId } = authContext;
 
   if (!userId) {
     throw new Error("Unauthorized");
   }
 
-  const usageTracker = await getUsageTracker();
-  const result = await usageTracker.consume(userId, GENERATION_COST);
-
-  return result;
+  const usageTracker = await getUsageTracker(authContext);
+  return usageTracker.consume(userId, GENERATION_COST);
 }
 
-export async function getUsageStatus() {
-  const { userId } = await auth();
+export async function refundCredits() {
+  try {
+    const authContext = await auth();
+    const { userId } = authContext;
+    if (!userId) return null;
+
+    const usageTracker = await getUsageTracker(authContext);
+    return await usageTracker.reward(userId, GENERATION_COST);
+  } catch (error) {
+    console.warn("Unable to refund usage credit:", error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
+
+export async function getUsageStatus(authContext) {
+  const resolvedAuth = authContext ?? (await auth());
+  const { userId } = resolvedAuth;
 
   if (!userId) {
     throw new Error("Unauthorized");
   }
 
-  const usageTracker = await getUsageTracker();
+  const usageTracker = await getUsageTracker(resolvedAuth);
 
   try {
     const result = await usageTracker.get(userId);
-
-    if (!result) {
-      return null;
-    }
-
-    return result;
+    return result || null;
   } catch (error) {
-    // Handle case where user has no record yet
     console.error("Error getting usage:", error);
     return null;
   }

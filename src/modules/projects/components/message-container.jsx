@@ -1,10 +1,13 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { AlertCircleIcon } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetMessages,
   prefetchMessages,
 } from "@/modules/messages/hooks/message";
-import React, { useEffect, useRef } from "react";
-import { MessageRole } from "@prisma/client";
-import { useQueryClient } from "@tanstack/react-query";
+import { MESSAGE_ROLE } from "@/lib/constants";
 import { Spinner } from "@/components/ui/spinner";
 import MessageCard from "./message-card";
 import MessageForm from "./message-form";
@@ -28,76 +31,82 @@ const MessageContainer = ({ projectId, activeFragment, setActiveFragment }) => {
     }
   }, [projectId, queryClient]);
 
-  useEffect(()=>{
+  useEffect(() => {
     const lastAssistantMessage = messages?.findLast(
-      (message) => message.role === MessageRole.ASSISTANT
+      (message) => message.role === MESSAGE_ROLE.ASSISTANT
     );
 
-    if(lastAssistantMessage?.fragments && lastAssistantMessage.id !== lastAssistantMessageIdRef.current){
-      setActiveFragment(lastAssistantMessage?.fragments);
-      lastAssistantMessageIdRef.current = lastAssistantMessage.id
+    if (
+      lastAssistantMessage?.fragments &&
+      lastAssistantMessage.id !== lastAssistantMessageIdRef.current
+    ) {
+      setActiveFragment(lastAssistantMessage.fragments);
+      lastAssistantMessageIdRef.current = lastAssistantMessage.id;
     }
-  },[messages , setActiveFragment])
+  }, [messages, setActiveFragment]);
 
-  useEffect(()=>{
-    bottomRef.current?.scrollIntoView({behavior:"smooth"})
-  },[messages?.length])
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages?.length]);
 
   if (isPending) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <Spinner className={"text-emerald-400"} />
+      <div className="flex flex-1 items-center justify-center">
+        <Spinner className="size-5 text-primary" />
       </div>
     );
   }
 
   if (isError) {
     return (
-      <div className="flex items-center justify-center h-full text-red-500">
-        Error: {error?.message || "Failed to load messages"}
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+        <AlertCircleIcon className="size-5 text-destructive" />
+        <p className="text-sm font-medium text-foreground">
+          Unable to load conversation
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {error?.message || "Please refresh and try again."}
+        </p>
       </div>
     );
   }
 
-  if (!messages || messages.length === 0) {
-    return (
-      <div className="flex flex-col flex-1 min-h-0">
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          No Messages yet. Start a conversation!
-        </div>
-        <div className="relative p-3 pt-1">
-          <div className="absolute -top-6 left-0 right-0 h-6 bg-gradient-to-b from-transparent to-background pointer-events-none" />
-          <MessageForm projectId={projectId}/>
-        </div>
-      </div>
-    );
-  }
-
-  const lastMessage = messages[messages.length - 1];
-  const isLastMessageUser = lastMessage.role === MessageRole.User
+  const hasMessages = Array.isArray(messages) && messages.length > 0;
+  const lastMessage = hasMessages ? messages[messages.length - 1] : null;
+  const isLastMessageUser = lastMessage?.role === MESSAGE_ROLE.USER;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {messages.map((message) => (
-          <MessageCard 
-          key={message.id}
-          content={message.content}
-          role={message.role}
-          fragment={message.fragments}
-          createdAt={message.createdAt}
-          isActiveFragment={activeFragment?.id === message.fragments?.id}
-          onFragmentClick={()=>setActiveFragment(message.fragments)}
-          type={message.type}
-          />
-        ))}
-        {isLastMessageUser && <MessageLoading/>}
-        <div ref={bottomRef}/>
+    <div className="flex flex-1 flex-col min-h-0">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4">
+        {!hasMessages ? (
+          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+            Describe a change or feature to start building.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {messages.map((message) => (
+              <MessageCard
+                key={message.id}
+                content={message.content}
+                role={message.role}
+                fragment={message.fragments}
+                createdAt={message.createdAt}
+                isActiveFragment={
+                  Boolean(activeFragment?.id) &&
+                  activeFragment?.id === message.fragments?.id
+                }
+                onFragmentClick={() => setActiveFragment(message.fragments)}
+                type={message.type}
+              />
+            ))}
+            {isLastMessageUser && <MessageLoading />}
+            <div ref={bottomRef} />
+          </div>
+        )}
       </div>
 
-      <div className="relative p-2 pt-1">
-           <div className="absolute -top-6 left-0 right-0 h-6 bg-gradient-to-b from-transparent to-background pointer-events-none" />
-           <MessageForm projectId={projectId}/>
+      <div className="relative border-t border-border/60 bg-background p-3">
+        <MessageForm projectId={projectId} isGenerating={isLastMessageUser} />
       </div>
     </div>
   );

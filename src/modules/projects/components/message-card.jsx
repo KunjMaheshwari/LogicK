@@ -1,48 +1,58 @@
-import { Response } from "@/components/ai-elements/response";
-import { Card } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
-import { MessageRole, MessageType } from "@prisma/client";
-import { format } from "date-fns";
-import { ChevronRightIcon, Code2Icon } from "lucide-react";
+"use client";
+
 import Image from "next/image";
-import React from "react";
+import { format } from "date-fns";
+import { AlertTriangleIcon, ChevronRightIcon, Code2Icon } from "lucide-react";
+import { Response } from "@/components/ai-elements/response";
+import { cn } from "@/lib/utils";
+import { MESSAGE_ROLE, MESSAGE_TYPE } from "@/lib/constants";
 
 const FragmentCard = ({ fragment, isActiveFragment, onFragmentClick }) => {
+  const fileCount =
+    fragment?.files && typeof fragment.files === "object"
+      ? Object.keys(fragment.files).length
+      : 0;
+
   return (
     <button
-      className={cn(
-        "flex items-start text-start gap-2 border rounded-lg bg-muted w-fit p-2 hover:bg-secondary transition-colors",
-        isActiveFragment &&
-          "bg-primary text-primary-foreground border-primary hover:bg-primary"
-      )}
+      type="button"
       onClick={() => onFragmentClick(fragment)}
+      className={cn(
+        "group flex w-full max-w-xs items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-all",
+        isActiveFragment
+          ? "border-primary/60 bg-primary/10 text-foreground"
+          : "border-border bg-card text-foreground hover:border-foreground/25 hover:bg-accent/50"
+      )}
     >
-      <Code2Icon className="size-4 mt-0.5" />
-      <div className="flex flex-col flex-1">
-        <span className="text-sm font-medium line-clamp-1">
-          {fragment.title}
-        </span>
-        <span className="text-sm">Preview</span>
+      <div
+        className={cn(
+          "flex size-7 shrink-0 items-center justify-center rounded-md border",
+          isActiveFragment
+            ? "border-primary/40 bg-primary text-primary-foreground"
+            : "border-border bg-muted text-muted-foreground"
+        )}
+      >
+        <Code2Icon className="size-3.5" />
       </div>
-      <div className="flex items-center justify-center mt-0.5">
-        <span className="text-sm">
-          <ChevronRightIcon className="size-4" />
-        </span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-xs font-medium text-foreground">
+          {fragment.title || "Generated App"}
+        </div>
+        <div className="text-[11px] text-muted-foreground">
+          {fileCount > 0 ? `${fileCount} files · Preview` : "Open preview"}
+        </div>
       </div>
+      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
     </button>
   );
 };
 
 const UserMessage = ({ content }) => {
   return (
-    <div className="flex justify-end pb-4 pr-2 pl-10">
-      <Card
-        className={
-          "rounded-lg bg-muted p-2 shadow-none border-none max-w-[80%] break-words"
-        }
-      >
+    <div className="flex justify-end pl-8">
+      <div className="max-w-[85%] break-words rounded-xl border border-border/70 bg-muted/80 px-3.5 py-2.5 text-sm leading-relaxed text-foreground">
         {content}
-      </Card>
+      </div>
     </div>
   );
 };
@@ -55,30 +65,41 @@ const AssistantMessage = ({
   onFragmentClick,
   type,
 }) => {
+  const isError = type === MESSAGE_TYPE.ERROR;
+
   return (
-    <div
-      className={cn(
-        "flex flex-col group px-2 pb-4",
-        type === MessageType.ERROR && "text-red-700 dark:text-red-500"
-      )}
-    >
-      <div className="flex items-center gap-2 pl-2 mb-2">
-        <Image
-        
-          alt="Vibe"
-          src={"/LogicKLogo.svg"}
-          height={30}
-          width={30}
-          className="invert dark:invert-0"
-        />
-        <span className="text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
-          {format(new Date(createdAt), "HH:mm 'on' MMM dd, yyyy")}
-        </span>
+    <div className="group flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <div className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-card">
+          <Image
+            alt="LogicK"
+            src="/LogicKLogo.svg"
+            height={14}
+            width={14}
+            className="invert dark:invert-0"
+          />
+        </div>
+        <span className="text-xs font-medium text-foreground">LogicK</span>
+        {createdAt && (
+          <span className="text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+            {format(new Date(createdAt), "HH:mm · MMM d")}
+          </span>
+        )}
       </div>
 
-      <div className="pl-8.5 flex flex-col gap-y-4">
-       <Response>{content}</Response>
-        {fragment && type === MessageType.RESULT && (
+      <div className="flex flex-col gap-3 pl-8">
+        {isError ? (
+          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
+            <span>{content}</span>
+          </div>
+        ) : (
+          <div className="text-sm leading-relaxed text-foreground/90">
+            <Response>{content}</Response>
+          </div>
+        )}
+
+        {fragment && !isError && (
           <FragmentCard
             fragment={fragment}
             isActiveFragment={isActiveFragment}
@@ -99,7 +120,7 @@ const MessageCard = ({
   onFragmentClick,
   type,
 }) => {
-  if (role === MessageRole.ASSISTANT) {
+  if (role === MESSAGE_ROLE.ASSISTANT) {
     return (
       <AssistantMessage
         content={content}
@@ -112,11 +133,7 @@ const MessageCard = ({
     );
   }
 
-  return (
-    <div className="mt-5">
-      <UserMessage content={content} />
-    </div>
-  );
+  return <UserMessage content={content} />;
 };
 
 export default MessageCard;

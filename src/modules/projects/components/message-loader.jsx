@@ -1,56 +1,47 @@
-import Image from "next/image";
-import React from "react";
-import { useState, useEffect } from "react";
+"use client";
 
-const SHIMMER_MESSAGES = [
-  "Thinking...",
-  "loading...",
-  "Generating...",
-  "Processing...",
-  "Analyzing your prompt....",
-  "Generating response....",
-  "Adding final touches to response....",
-  "Almost there....",
+import { useState, useEffect } from "react";
+import Image from "next/image";
+
+const STATUS_MESSAGES = [
+  "Analyzing prompt...",
+  "Provisioning sandbox...",
+  "Generating components...",
+  "Writing application files...",
+  "Preparing live preview...",
 ];
 
-const ShimmerMessages = () => {
-  const [currentMessageIndex, setCurrentMessageIndex] = useState(0);
+const MessageLoading = () => {
+  const [index, setIndex] = useState(0);
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setCurrentMessageIndex((prevIndex) => (prevIndex + 1) % SHIMMER_MESSAGES.length);
-    }, 2000);
+      setIndex((prev) => (prev + 1) % STATUS_MESSAGES.length);
+    }, 2400);
 
     return () => clearInterval(interval);
   }, []);
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-base text-muted-foreground animate-pulse">
-        {SHIMMER_MESSAGES[currentMessageIndex]}
-      </span>
-    </div>
-  );
-};
-
-const MessageLoading = () => {
-  return (
-    <div className="flex flex-col group px-2 pb-4">
-      <div
-        className="flex items-center gap-2 pl-2 mb-2
-        "
-      >
-        <Image
-          src={"/LogicKLogo.svg"}
-          alt="Vibe"
-          width={28}
-          height={28}
-          className="shrink-0 invert dark:invert-0"
-        />
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <div className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-card">
+          <Image
+            src="/LogicKLogo.svg"
+            alt="LogicK"
+            width={14}
+            height={14}
+            className="invert dark:invert-0"
+          />
+        </div>
+        <span className="text-xs font-medium text-foreground">LogicK</span>
       </div>
 
-      <div className="pl-8.5 flex flex-col gap-y-4">
-        <ShimmerMessages />
+      <div className="flex items-center gap-2 pl-8">
+        <span className="size-1.5 animate-pulse rounded-full bg-primary" />
+        <span className="text-xs text-muted-foreground">
+          {STATUS_MESSAGES[index]}
+        </span>
       </div>
     </div>
   );

@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import { CrownIcon } from "lucide-react";
 import { formatDuration, intervalToDuration } from "date-fns";
@@ -9,51 +11,53 @@ import { Spinner } from "@/components/ui/spinner";
 export const Usage = () => {
   const { data, isPending, error } = useStatus();
   const { has } = useAuth();
-  const hasProAccess = has?.({ plan: "pro" });
+  const hasProAccess = Boolean(data?.hasProAccess ?? has?.({ plan: "pro" }));
 
   if (isPending) {
     return (
-      <div className="rounded-t-xl bg-background border border-b-0 p-2.5">
-        <Spinner className={"text-emerald-400"} />
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="rounded-t-xl bg-background border border-b-0 p-2.5">
-        <p className="text-sm text-destructive">Error loading usage</p>
+      <div className="flex items-center gap-2 rounded-t-xl border border-b-0 border-border bg-muted/40 px-3 py-2">
+        <Spinner className="size-3.5 text-primary" />
+        <span className="text-xs text-muted-foreground">Loading credits...</span>
       </div>
     );
   }
 
-  const points = data?.remainingPoints ?? 0;
-  const msBeforeNext = data?.msBeforeNext ?? 0;
-  const resetTime = new Date(new Date().getTime() + msBeforeNext);
+  if (error || !data) {
+    return null;
+  }
+
+  const points = data.remainingPoints ?? 0;
+  const maxPoints = data.maxPoints ?? points;
+  const msBeforeNext = Math.max(0, data.msBeforeNext ?? 0);
+  const resetLabel = formatDuration(
+    intervalToDuration({
+      start: 0,
+      end: msBeforeNext,
+    }),
+    { format: ["months", "days", "hours"] }
+  );
 
   return (
-    <div className="rounded-t-xl bg-background border border-b-0 p-2.5">
-      <div className="flex items-center gap-x-2">
-        <div>
-          <p className="text-sm">{points} credits remaining</p>
-          <p className="text-xs text-muted-foreground">
-            Resets in{" "}
-            {formatDuration(
-              intervalToDuration({
-                start: new Date(),
-                end: resetTime,
-              }),
-              { format: ["months", "days", "hours"] }
-            )}
+    <div className="flex items-center justify-between gap-2 rounded-t-xl border border-b-0 border-border bg-muted/40 px-3 py-2">
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-foreground">
+          {points} / {maxPoints} credits remaining
+        </p>
+        {resetLabel && (
+          <p className="text-[11px] text-muted-foreground">
+            Resets in {resetLabel}
           </p>
-        </div>
-        {!hasProAccess && (
-          <Button asChild size={"sm"} variant={"default"} className={"ml-auto"}>
-            <Link href={"/pricing"}>
-              <CrownIcon /> Upgrade
-            </Link>
-          </Button>
         )}
       </div>
+
+      {!hasProAccess && (
+        <Button asChild size="sm" variant="outline" className="h-7 gap-1 px-2.5 text-xs">
+          <Link href="/pricing">
+            <CrownIcon className="size-3 text-primary" />
+            <span>Upgrade</span>
+          </Link>
+        </Button>
+      )}
     </div>
   );
 };

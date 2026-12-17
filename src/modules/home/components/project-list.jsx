@@ -1,123 +1,140 @@
 "use client";
-import { useGetProjects } from "@/modules/projects/hooks/project";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Carousel,
-  CarouselContent,
-  CarouselItem,
-  CarouselNext,
-  CarouselPrevious,
-} from "@/components/ui/carousel";
-import { FolderKanban, Calendar, ArrowRight } from "lucide-react";
-import Image from "next/image";
-import React from "react";
+
 import Link from "next/link";
+import { useAuth } from "@clerk/nextjs";
+import { formatDistanceToNow } from "date-fns";
+import {
+  ArrowUpRightIcon,
+  FolderKanbanIcon,
+  MessageSquareIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import {
+  useDeleteProject,
+  useGetProjects,
+} from "@/modules/projects/hooks/project";
 
 const ProjectList = () => {
-  const { data: projects, isPending } = useGetProjects();
+  const { isSignedIn, isLoaded } = useAuth();
+  const { data: projects, isPending, isError } = useGetProjects({
+    enabled: Boolean(isLoaded && isSignedIn),
+  });
+  const { mutateAsync: removeProject, isPending: isDeleting } =
+    useDeleteProject();
 
-  const formatDate = (date) => {
-    return new Date(date).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  if (isPending) {
-    return (
-      <div className="w-full mt-16">
-        <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">
-          Your Projects
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-6xl mx-auto">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-36 rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (!projects || projects.length === 0) {
+  if (!isLoaded || !isSignedIn) {
     return null;
   }
 
+  const handleDelete = async (e, project) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const confirmed = window.confirm(
+      `Delete "${project.name}" and all its conversation history? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    try {
+      await removeProject(project.id);
+      toast.success("Project deleted");
+    } catch (error) {
+      toast.error(error?.message || "Failed to delete project");
+    }
+  };
+
   return (
-    <div className="w-full mt-16">
-      <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">
-        Your Projects
-      </h2>
+    <div className="w-full space-y-4">
+      <div className="flex items-center justify-between border-b border-border/60 pb-3">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            Recent projects
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Pick up where you left off in your workspace
+          </p>
+        </div>
+        {projects?.length > 0 && (
+          <span className="font-mono text-xs text-muted-foreground">
+            {projects.length} {projects.length === 1 ? "project" : "projects"}
+          </span>
+        )}
+      </div>
 
-      <div className="hidden lg:grid grid-cols-3 gap-4 max-w-6xl mx-auto">
-        {projects.map((project) => (
-          <Link href={`/projects/${project.id}`} key={project.id}>
-            <Card
+      {isPending ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-28 rounded-xl" />
+          ))}
+        </div>
+      ) : isError ? (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-6 text-center text-sm text-destructive">
+          Unable to load your projects right now. Please refresh the page.
+        </div>
+      ) : !projects || projects.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/40 px-6 py-12 text-center">
+          <FolderKanbanIcon className="mb-3 size-6 text-muted-foreground/70" />
+          <p className="text-sm font-medium text-foreground">No projects yet</p>
+          <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+            Enter a prompt above or select a template to generate your first
+            application.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {projects.map((project) => (
+            <Link
+              href={`/projects/${project.id}`}
               key={project.id}
-              className="group hover:shadow-xl transition-all duration-300 border-zinc-800/50 hover:border-emerald-500/50 cursor-pointer bg-zinc-900/30 backdrop-blur-sm overflow-hidden"
+              className="group relative flex flex-col justify-between rounded-xl border border-border bg-card p-4 transition-all hover:border-foreground/25 hover:shadow-sm"
             >
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between mb-3">
-                  <div className="p-2.5 bg-emerald-500/10 rounded-lg group-hover:bg-emerald-500/20 transition-colors">
-                    <FolderKanban className="w-5 h-5 text-emerald-500" />
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/60 text-muted-foreground transition-colors group-hover:text-primary">
+                    <FolderKanbanIcon className="size-4" />
                   </div>
-                  <ArrowRight className="w-4 h-4 text-zinc-500 group-hover:text-emerald-500 group-hover:translate-x-1 transition-all" />
+                  <h3 className="truncate text-sm font-medium text-foreground">
+                    {project.name}
+                  </h3>
                 </div>
-                <CardTitle className="text-lg text-zinc-100 group-hover:text-emerald-400 transition-colors line-clamp-1">
-                  {project.name}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center text-sm text-zinc-400">
-                  <Calendar className="w-3.5 h-3.5 mr-2" />
-                  <span>{formatDate(project.createdAt)}</span>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
-      </div>
 
-      <div className="lg:hidden max-w-4xl mx-auto px-4">
-        <Carousel
-          opts={{
-            align: "start",
-            loop: true,
-          }}
-          className="w-full"
-        >
-          <CarouselContent className="-ml-4">
-            {projects.map((project) => (
-              <Link href={`/projects/${project.id}`} key={project.id}>
-                <CarouselItem key={project.id} className="pl-4 md:basis-1/2">
-                  <Card className="group hover:shadow-xl transition-all duration-300 border-zinc-800/50 hover:border-emerald-500/50 cursor-pointer bg-zinc-900/30 backdrop-blur-sm">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between mb-3">
-                        <div className="p-2.5 bg-emerald-500/10 rounded-lg group-hover:bg-emerald-500/20 transition-colors">
-                          <FolderKanban className="w-5 h-5 text-emerald-500" />
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-zinc-500 group-hover:text-emerald-500 group-hover:translate-x-1 transition-all" />
-                      </div>
-                      <CardTitle className="text-lg text-zinc-100 group-hover:text-emerald-400 transition-colors line-clamp-1">
-                        {project.name}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="flex items-center text-sm text-zinc-400">
-                        <Calendar className="w-3.5 h-3.5 mr-2" />
-                        <span>{formatDate(project.createdAt)}</span>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </CarouselItem>
-              </Link>
-            ))}
-          </CarouselContent>
-          <CarouselPrevious className="border-zinc-800 bg-zinc-900/50 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100" />
-          <CarouselNext className="border-zinc-800 bg-zinc-900/50 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100" />
-        </Carousel>
-      </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={isDeleting}
+                    aria-label={`Delete ${project.name}`}
+                    onClick={(e) => handleDelete(e, project)}
+                    className="size-7 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </Button>
+                  <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" />
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center justify-between text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <MessageSquareIcon className="size-3" />
+                  {project._count?.messages ?? 0}{" "}
+                  {(project._count?.messages ?? 0) === 1 ? "msg" : "msgs"}
+                </span>
+                <span>
+                  Updated{" "}
+                  {formatDistanceToNow(
+                    new Date(project.updatedAt || project.createdAt),
+                    { addSuffix: true }
+                  )}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

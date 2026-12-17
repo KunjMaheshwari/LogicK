@@ -1,21 +1,33 @@
-import Link from "next/link";
+import ProjectsForm from "@/modules/home/components/project-form";
+import ProjectList from "@/modules/home/components/project-list";
 
 const Page = () => {
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-4xl flex-col items-center justify-center px-6 py-16 text-center">
-      <h1 className="text-4xl font-bold tracking-tight md:text-5xl">
-        Build Faster With LogicK
-      </h1>
-      <p className="mt-4 max-w-2xl text-base text-muted-foreground md:text-lg">
-        Turn your idea into a working Next.js app by describing what you want to
-        build.
-      </p>
-      <Link
-        href="/pricing"
-        className="mt-8 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-      >
-        Get Started
-      </Link>
+    <main className="mx-auto flex w-full max-w-5xl flex-col px-4 pb-24 pt-16 sm:px-6 md:pt-24">
+      <section className="mx-auto flex w-full max-w-3xl flex-col items-center text-center">
+        <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-3 py-1 text-xs font-medium text-muted-foreground shadow-2xs">
+          <span className="size-1.5 rounded-full bg-primary" />
+          <span>Next.js 16 · Isolated Cloud Sandboxes</span>
+        </div>
+
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl md:text-5xl">
+          Build Next.js apps from a prompt.
+        </h1>
+
+        <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+          Describe what you want to ship. LogicK generates modular TypeScript
+          code, runs it in an isolated sandbox, and gives you a live preview in
+          seconds.
+        </p>
+
+        <div className="mt-8 w-full text-left">
+          <ProjectsForm />
+        </div>
+      </section>
+
+      <section className="mt-20 w-full">
+        <ProjectList />
+      </section>
     </main>
   );
 };

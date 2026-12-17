@@ -1,14 +1,21 @@
-import { SignIn } from '@clerk/nextjs'
-import React from 'react'
+"use client";
+
+import { SignIn } from "@clerk/nextjs";
+import { dark } from "@clerk/themes";
+import { useCurrentTheme } from "@/hooks/use-current-theme";
 
 const SignInPage = () => {
-  return (
-    <div className='flex flex-col max-w-3xl mx-auto w-full'>
-      <section className='space-y-6 pt-[16vh] 2xl:pt-48'>
-        <SignIn />
-      </section>
-    </div>
-  )
-}
+  const currentTheme = useCurrentTheme();
 
-export default SignInPage
+  return (
+    <main className="flex min-h-[calc(100vh-3.5rem)] w-full items-center justify-center px-4 py-12">
+      <SignIn
+        appearance={{
+          baseTheme: currentTheme === "dark" ? dark : undefined,
+        }}
+      />
+    </main>
+  );
+};
+
+export default SignInPage;

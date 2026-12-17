@@ -1,3 +1,5 @@
+"use client";
+
 import {
   Sidebar,
   SidebarContent,
@@ -50,7 +52,7 @@ const Tree = ({ item, selectedValue, onSelect, parentPath }) => {
     return (
       <SidebarMenuButton
         isActive={isSelected}
-        className="data-[active=true]:bg-transparent"
+        className="font-mono text-xs data-[active=true]:bg-accent data-[active=true]:font-medium data-[active=true]:text-accent-foreground"
         onClick={() => onSelect?.(currentPath)}
       >
         <FileIcon />
